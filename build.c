@@ -13,6 +13,7 @@ int main() {
   CC("cbuffer-root");
   CC("buffer");
   CC("texture");
+  CC("texture-smpdesc");
 
   return 0;
 }
