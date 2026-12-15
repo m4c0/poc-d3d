@@ -32,8 +32,9 @@ static IDXGISwapChain3           * d3d_swc;
 static ID3D12DescriptorHeap      * d3d_rtv_heap;
 static ID3D12CommandAllocator    * d3d_cmd_alloc;
 static ID3D12GraphicsCommandList * d3d_cmd_list;
-static ID3D12RootSignature       * d3d_root_sign;
-static ID3D12PipelineState       * d3d_pso;
+
+static ID3D12RootSignature       * d3d_root_sign2;
+static ID3D12PipelineState       * d3d_pso2;
 
 static ID3D12Resource            * d3d_txt;
 static ID3D12Resource            * d3d_txt_upload;
@@ -179,7 +180,7 @@ static int d3d_init_rtv(void) {
 }
 
 static int d3d_init_cmdlist() {
-  COM_CHK(d3d_device, CreateCommandList, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, d3d_cmd_alloc, d3d_pso, &IID_ID3D12GraphicsCommandList, (void **)&d3d_cmd_list);
+  COM_CHK(d3d_device, CreateCommandList, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, d3d_cmd_alloc, NULL, &IID_ID3D12GraphicsCommandList, (void **)&d3d_cmd_list);
   COM_CHK(d3d_cmd_list, Close);
   return 0;
 }
@@ -190,7 +191,7 @@ static void d3d_report_err(ID3DBlob * err) {
   MessageBox(NULL, txt, "Direct3D error", MB_ICONERROR);
 }
 
-static int d3d_init_root_signature() {
+static int d3d_init_root_signature2() {
   ID3DBlob * blob;
   ID3DBlob * err;
   D3D12_ROOT_SIGNATURE_DESC desc = {
@@ -220,7 +221,7 @@ static int d3d_init_root_signature() {
 
   const void * data = COM(blob, GetBufferPointer);
   size_t        len = COM(blob, GetBufferSize);
-  COM_CHK(d3d_device, CreateRootSignature, 0, data, len, &IID_ID3D12RootSignature, (void **)&d3d_root_sign);
+  COM_CHK(d3d_device, CreateRootSignature, 0, data, len, &IID_ID3D12RootSignature, (void **)&d3d_root_sign2);
 
   d3d_release(blob);
   d3d_release(err);
@@ -237,7 +238,7 @@ static ID3DBlob * d3d_compile(const char * tgt, const char * shd) {
 static D3D12_SHADER_BYTECODE d3d_blob2shader(ID3DBlob * blob) {
   return (D3D12_SHADER_BYTECODE){ COM(blob, GetBufferPointer), COM(blob, GetBufferSize) };
 }
-static int d3d_init_pso() {
+static int d3d_init_pso2() {
   ID3DBlob * vs = d3d_compile("vs_5_0",
       "float4 main(uint vid : SV_VertexID) : SV_POSITION {"
       "  return float4(vid & 1, (vid >> 1) & 1, 0, 1);"
@@ -251,7 +252,7 @@ static int d3d_init_pso() {
   if (!vs || !ps) return 1;
 
   D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {
-    .pRootSignature        = d3d_root_sign,
+    .pRootSignature        = d3d_root_sign2,
     .VS                    = d3d_blob2shader(vs),
     .PS                    = d3d_blob2shader(ps),
     .PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
@@ -268,7 +269,7 @@ static int d3d_init_pso() {
   };
   desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
   desc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-  D3D_CHK(d3d_device, CreateGraphicsPipelineState, &desc, &IID_ID3D12PipelineState, (void **)&d3d_pso);
+  D3D_CHK(d3d_device, CreateGraphicsPipelineState, &desc, &IID_ID3D12PipelineState, (void **)&d3d_pso2);
 
   d3d_release(vs);
   d3d_release(ps);
@@ -363,10 +364,10 @@ int d3d_init(HWND hwnd) {
   if (d3d_init_rtv())      return 1;
 
   COM_CHK(d3d_device, CreateCommandAllocator, D3D12_COMMAND_LIST_TYPE_DIRECT, &IID_ID3D12CommandAllocator, (void **)&d3d_cmd_alloc);
+  if (d3d_init_cmdlist()) return 1;
 
-  if (d3d_init_root_signature()) return 1;
-  if (d3d_init_pso())            return 1;
-  if (d3d_init_cmdlist())        return 1;
+  if (d3d_init_root_signature2()) return 1;
+  if (d3d_init_pso2())            return 1;
 
   if (d3d_init_txt_heap()) return 1;
   if (d3d_init_txt())      return 1;
@@ -404,8 +405,8 @@ void d3d_deinit(void) {
   d3d_release(d3d_fence);
 
   d3d_release(d3d_cmd_list);
-  d3d_release(d3d_pso);
-  d3d_release(d3d_root_sign);
+  d3d_release(d3d_pso2);
+  d3d_release(d3d_root_sign2);
   d3d_release(d3d_cmd_alloc);
   d3d_release(d3d_rtv_heap);
   d3d_release(d3d_swc);
@@ -429,7 +430,7 @@ static void d3d_cmd_transition_barrier(ID3D12Resource * res, D3D12_RESOURCE_STAT
 }
 int d3d_frame(void) {
   COM_CHK(d3d_cmd_alloc, Reset);
-  COM_CHK(d3d_cmd_list, Reset, d3d_cmd_alloc, d3d_pso);
+  COM_CHK(d3d_cmd_list, Reset, d3d_cmd_alloc, d3d_pso2);
 
   D3D12_TEXTURE_COPY_LOCATION dst = {
     .pResource = d3d_txt,
@@ -452,9 +453,9 @@ int d3d_frame(void) {
   COM(d3d_cmd_list, CopyTextureRegion, &dst, 0, 0, 0, &src, NULL);
   d3d_cmd_transition_barrier(d3d_txt, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+  COM(d3d_cmd_list, SetPipelineState, d3d_pso2);
+  COM(d3d_cmd_list, SetGraphicsRootSignature, d3d_root_sign2);
   COM(d3d_cmd_list, SetDescriptorHeaps, 2, (ID3D12DescriptorHeap *[]) { d3d_txt_heap, d3d_smp_heap });
-
-  COM(d3d_cmd_list, SetGraphicsRootSignature, d3d_root_sign);
   COM(d3d_cmd_list, SetGraphicsRootDescriptorTable, 0, d3d_get_gpu_desc(d3d_txt_heap));
   COM(d3d_cmd_list, SetGraphicsRootDescriptorTable, 1, d3d_get_gpu_desc(d3d_smp_heap));
 
