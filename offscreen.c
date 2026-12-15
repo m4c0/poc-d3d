@@ -33,6 +33,9 @@ static ID3D12DescriptorHeap      * d3d_rtv_heap;
 static ID3D12CommandAllocator    * d3d_cmd_alloc;
 static ID3D12GraphicsCommandList * d3d_cmd_list;
 
+static ID3D12RootSignature       * d3d_root_sign1;
+static ID3D12PipelineState       * d3d_pso1;
+
 static ID3D12RootSignature       * d3d_root_sign2;
 static ID3D12PipelineState       * d3d_pso2;
 
@@ -78,6 +81,8 @@ static int d3d_output_errors() {
     OutputDebugString(msg->pDescription);
     OutputDebugString("\n");
     free(msg);
+
+    MessageBox(NULL, msg->pDescription, "Unexpected Direct3D error", MB_ICONERROR);
   }
 #endif
   return 1;
@@ -191,6 +196,21 @@ static void d3d_report_err(ID3DBlob * err) {
   MessageBox(NULL, txt, "Direct3D error", MB_ICONERROR);
 }
 
+static int d3d_init_root_signature1() {
+  ID3DBlob * blob;
+  ID3DBlob * err;
+  D3D12_ROOT_SIGNATURE_DESC desc = { 0 };
+  if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1_0, &blob, &err))) return (d3d_report_err(err), 1);
+  if (err) return (d3d_report_err(err), 1);
+
+  const void * data = COM(blob, GetBufferPointer);
+  size_t        len = COM(blob, GetBufferSize);
+  COM_CHK(d3d_device, CreateRootSignature, 0, data, len, &IID_ID3D12RootSignature, (void **)&d3d_root_sign1);
+
+  d3d_release(blob);
+  d3d_release(err);
+  return 0;
+}
 static int d3d_init_root_signature2() {
   ID3DBlob * blob;
   ID3DBlob * err;
@@ -237,6 +257,42 @@ static ID3DBlob * d3d_compile(const char * tgt, const char * shd) {
 }
 static D3D12_SHADER_BYTECODE d3d_blob2shader(ID3DBlob * blob) {
   return (D3D12_SHADER_BYTECODE){ COM(blob, GetBufferPointer), COM(blob, GetBufferSize) };
+}
+static int d3d_init_pso1() {
+  ID3DBlob * vs = d3d_compile("vs_5_0",
+      "float4 main(uint vid : SV_VertexID) : SV_POSITION {"
+      "  float2 p = float2(vid & 1, (vid >> 1) & 1); "
+      "  return float4(p * 3 - 1, 0, 1);"
+      "}"
+      );
+  ID3DBlob * ps = d3d_compile("ps_5_0",
+      "float4 main() : SV_TARGET { return float4(0.3, 0.3, 0.3, 1.0); }"
+      );
+  if (!vs || !ps) return 1;
+
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {
+    .pRootSignature        = d3d_root_sign1,
+    .VS                    = d3d_blob2shader(vs),
+    .PS                    = d3d_blob2shader(ps),
+    .PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+    .SampleMask            = UINT_MAX,
+    .NumRenderTargets      = 1,
+
+    .RasterizerState = (D3D12_RASTERIZER_DESC) {
+      .FillMode = D3D12_FILL_MODE_SOLID,
+      .CullMode = D3D12_CULL_MODE_NONE,
+    },
+    .SampleDesc = (DXGI_SAMPLE_DESC) {
+      .Count = 1,
+    },
+  };
+  desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+  desc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+  D3D_CHK(d3d_device, CreateGraphicsPipelineState, &desc, &IID_ID3D12PipelineState, (void **)&d3d_pso1);
+
+  d3d_release(vs);
+  d3d_release(ps);
+  return 0;
 }
 static int d3d_init_pso2() {
   ID3DBlob * vs = d3d_compile("vs_5_0",
@@ -366,6 +422,9 @@ int d3d_init(HWND hwnd) {
   COM_CHK(d3d_device, CreateCommandAllocator, D3D12_COMMAND_LIST_TYPE_DIRECT, &IID_ID3D12CommandAllocator, (void **)&d3d_cmd_alloc);
   if (d3d_init_cmdlist()) return 1;
 
+  if (d3d_init_root_signature1()) return 1;
+  if (d3d_init_pso1())            return 1;
+
   if (d3d_init_root_signature2()) return 1;
   if (d3d_init_pso2())            return 1;
 
@@ -430,7 +489,7 @@ static void d3d_cmd_transition_barrier(ID3D12Resource * res, D3D12_RESOURCE_STAT
 }
 int d3d_frame(void) {
   COM_CHK(d3d_cmd_alloc, Reset);
-  COM_CHK(d3d_cmd_list, Reset, d3d_cmd_alloc, d3d_pso2);
+  COM_CHK(d3d_cmd_list, Reset, d3d_cmd_alloc, NULL);
 
   D3D12_TEXTURE_COPY_LOCATION dst = {
     .pResource = d3d_txt,
