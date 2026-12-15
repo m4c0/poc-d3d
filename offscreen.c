@@ -477,7 +477,25 @@ int d3d_frame(void) {
   COM_CHK(d3d_cmd_alloc, Reset);
   COM_CHK(d3d_cmd_list, Reset, d3d_cmd_alloc, NULL);
 
-  //d3d_cmd_transition_barrier(d3d_txt, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+  d3d_cmd_transition_barrier(d3d_txt, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+  {
+    COM(d3d_cmd_list, SetPipelineState, d3d_pso1);
+    COM(d3d_cmd_list, SetGraphicsRootSignature, d3d_root_sign1);
+
+    D3D12_VIEWPORT vp = { 0, 0, 64, 64 };
+    COM(d3d_cmd_list, RSSetViewports, 1, &vp);
+    D3D12_RECT     sc = { 0, 0, 64, 64 };
+    COM(d3d_cmd_list, RSSetScissorRects, 1, &sc);
+
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = d3d_get_cpu_desc(d3d_txt_rtv);
+    COM(d3d_cmd_list, OMSetRenderTargets, 1, &rtv, FALSE, NULL);
+
+    float colour[] = { 1.0, 1.0, 1.0, 1.0 };
+    COM(d3d_cmd_list, ClearRenderTargetView, rtv, colour, 0, NULL);
+    COM(d3d_cmd_list, IASetPrimitiveTopology, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    COM(d3d_cmd_list, DrawInstanced, 3, 1, 0, 0);
+  }
+  d3d_cmd_transition_barrier(d3d_txt, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
   COM(d3d_cmd_list, SetPipelineState, d3d_pso2);
   COM(d3d_cmd_list, SetGraphicsRootSignature, d3d_root_sign2);
