@@ -14,6 +14,7 @@ int main() {
   CC("buffer");
   CC("texture");
   CC("texture-smpdesc");
+  CC("offscreen");
 
   return 0;
 }
