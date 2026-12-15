@@ -41,6 +41,7 @@ static ID3D12PipelineState       * d3d_pso2;
 
 static ID3D12Resource            * d3d_txt;
 static ID3D12DescriptorHeap      * d3d_txt_heap;
+static ID3D12DescriptorHeap      * d3d_txt_rtv;
 
 static ID3D12DescriptorHeap      * d3d_smp_heap;
 
@@ -339,6 +340,14 @@ static int d3d_init_txt_heap(void) {
   COM_CHK(d3d_device, CreateDescriptorHeap, &desc, &IID_ID3D12DescriptorHeap, (void **)&d3d_txt_heap);
   return 0;
 }
+static int d3d_init_txt_rtv(void) {
+  D3D12_DESCRIPTOR_HEAP_DESC desc = {
+    .NumDescriptors = 1,
+    .Type           = D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+  };
+  COM_CHK(d3d_device, CreateDescriptorHeap, &desc, &IID_ID3D12DescriptorHeap, (void **)&d3d_txt_rtv);
+  return 0;
+}
 static int d3d_init_txt(void) {
   D3D12_HEAP_PROPERTIES heap = {
     .Type = D3D12_HEAP_TYPE_DEFAULT,
@@ -368,6 +377,8 @@ static int d3d_init_txt(void) {
     },
   };
   COM(d3d_device, CreateShaderResourceView, d3d_txt, &srv_desc, d3d_get_cpu_desc(d3d_txt_heap));
+
+  COM(d3d_device, CreateRenderTargetView, d3d_txt, NULL, d3d_get_cpu_desc(d3d_txt_rtv));
 
   return 0;
 }
@@ -403,6 +414,7 @@ int d3d_init(HWND hwnd) {
   if (d3d_init_pso2())            return 1;
 
   if (d3d_init_txt_heap()) return 1;
+  if (d3d_init_txt_rtv())  return 1;
   if (d3d_init_txt())      return 1;
 
   if (d3d_init_smp_heap()) return 1;
