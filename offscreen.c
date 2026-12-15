@@ -40,7 +40,6 @@ static ID3D12RootSignature       * d3d_root_sign2;
 static ID3D12PipelineState       * d3d_pso2;
 
 static ID3D12Resource            * d3d_txt;
-static ID3D12Resource            * d3d_txt_upload;
 static ID3D12DescriptorHeap      * d3d_txt_heap;
 
 static ID3D12DescriptorHeap      * d3d_smp_heap;
@@ -345,6 +344,7 @@ static int d3d_init_txt(void) {
     .Type = D3D12_HEAP_TYPE_DEFAULT,
   };
   D3D12_RESOURCE_DESC res = {
+    .Flags            = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
     .Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D,
     .Format           = DXGI_FORMAT_R8G8B8A8_UNORM,
     .Width            = 64,
@@ -368,32 +368,6 @@ static int d3d_init_txt(void) {
     },
   };
   COM(d3d_device, CreateShaderResourceView, d3d_txt, &srv_desc, d3d_get_cpu_desc(d3d_txt_heap));
-
-  uint64_t sz;
-  COM(d3d_device, GetCopyableFootprints, &res, 0, 1, 0, NULL, NULL, NULL, &sz);
-
-  heap = (D3D12_HEAP_PROPERTIES) {
-    .Type = D3D12_HEAP_TYPE_UPLOAD,
-  };
-  res = (D3D12_RESOURCE_DESC) {
-    .Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER,
-    .Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
-    .Width            = sz,
-    .Height           = 1,
-    .DepthOrArraySize = 1,
-    .MipLevels        = 1,
-    .SampleDesc       = (DXGI_SAMPLE_DESC) {
-      .Count          = 1,
-    },
-  };
-  D3D_CHK(d3d_device, CreateCommittedResource,
-      &heap, D3D12_HEAP_FLAG_NONE, &res, D3D12_RESOURCE_STATE_GENERIC_READ, NULL, 
-      &IID_ID3D12Resource, (void **)&d3d_txt_upload);
-
-  uint32_t * data;
-  COM_CHK(d3d_txt_upload, Map, 0, NULL, (void **)&data);
-  for (int i = 0; i < 64 * 64; i++) data[i] = 0xFF3333FF;
-  COM(d3d_txt_upload, Unmap, 0, NULL);
 
   return 0;
 }
@@ -491,26 +465,7 @@ int d3d_frame(void) {
   COM_CHK(d3d_cmd_alloc, Reset);
   COM_CHK(d3d_cmd_list, Reset, d3d_cmd_alloc, NULL);
 
-  D3D12_TEXTURE_COPY_LOCATION dst = {
-    .pResource = d3d_txt,
-  };
-  D3D12_TEXTURE_COPY_LOCATION src = {
-    .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-    .pResource = d3d_txt_upload,
-    .PlacedFootprint = {
-      .Footprint = {
-        .Format   = DXGI_FORMAT_R8G8B8A8_UNORM,
-        .Width    = 64,
-        .Height   = 64,
-        .Depth    = 1,
-        // Row Pitch must be a multiple of 256 (D3D12_TEXTURE_DATA_PITCH_ALIGNMENT) or
-        // UnrestrictedBufferTextureCopyPitchSupported must be enabled.
-        .RowPitch = 64 * 4,
-      },
-    },
-  };
-  COM(d3d_cmd_list, CopyTextureRegion, &dst, 0, 0, 0, &src, NULL);
-  d3d_cmd_transition_barrier(d3d_txt, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+  //d3d_cmd_transition_barrier(d3d_txt, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
   COM(d3d_cmd_list, SetPipelineState, d3d_pso2);
   COM(d3d_cmd_list, SetGraphicsRootSignature, d3d_root_sign2);
